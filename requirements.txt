@@ -1,0 +1,13 @@
+# ESKOR backend dependencies
+fastapi
+uvicorn[standard]
+cryptography
+fpdf2
+pillow
+pymupdf
+# --- added for the INSA-grade encryption upgrade ---
+# SQLCipher: whole-database AES-256 encryption (SQLCipher 4, PBKDF2-HMAC-SHA512 keys)
+# argon2-cffi: Argon2id PIN hashing (OWASP recommended)
+# If pip cannot reach PyPI, install from the vendored wheels:  pip install vendor/wheels/*.whl
+sqlcipher3-binary
+argon2-cffi

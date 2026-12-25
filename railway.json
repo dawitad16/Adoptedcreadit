@@ -1,0 +1,16 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "comment": "ESKOR backend. builder MUST be DOCKERFILE: Railway honours the Dockerfile only when the builder is set to it, and a NIXPACKS setting silently overrides it. Requires a VOLUME mounted at /data (Service -> Settings -> Volume) plus the four ESKOR_* variables (Service -> Settings -> Variables) — without them the app mints brand-new keys into a fresh database and looks healthy while holding none of your data.",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "./Dockerfile"
+  },
+  "deploy": {
+    "comment": "No startCommand on purpose: the image ENTRYPOINT (docker/entrypoint.sh) normalises the mounted volume's ownership and then drops privileges. Setting a startCommand here would override the ENTRYPOINT and re-introduce the root-owned-volume crash.",
+    "restartPolicyType": "ALWAYS",
+    "restartPolicyMaxRetries": 10,
+    "healthcheckPath": "/api/security/status",
+    "healthcheckTimeout": 300,
+    "numReplicas": 1
+  }
+}

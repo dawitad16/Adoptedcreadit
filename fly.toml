@@ -1,0 +1,50 @@
+# Fly.io — ESKOR backend with a named volume for the SQLCipher file.
+#
+#   fly launch --no-deploy            # then attach a volume:
+#   fly volumes create eskor_data --size 1 --region fra
+#   fly secrets set ESKOR_DB_KEY="$(cat data/db.key)"
+#   fly secrets set ESKOR_KEYS_JSON="$(tr -d '\n' < data/keys.json)"
+#   fly secrets set ESKOR_SERVER_HMAC_KEY="$(base64 -w0 data/server_hmac.key)"
+#   fly deploy
+app = "eskor-backend"
+primary_region = "fra"
+
+[build]
+
+[env]
+  ESKOR_DATA_DIR = "/data"
+  PORT = "8000"
+
+[mounts]
+  source = "eskor_data"
+  destination = "/data"
+
+[[services]]
+  internal_port = 8000
+  protocol = "tcp"
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1          # keep warm: the live simulator + DB handle need a resident process
+
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [services.concurrency]
+    type = "connections"
+    hard_limit = 100
+    soft_limit = 60
+
+  [[services.tcp_checks]]
+    interval = "30s"
+    timeout = "5s"
+
+  [[services.http_checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "get"
+    path = "/api/security/status"

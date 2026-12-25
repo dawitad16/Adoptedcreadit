@@ -1,0 +1,35 @@
+# Render blueprint — ESKOR backend (persistent disk is mandatory for SQLCipher).
+#   render deploy --blueprint render.yaml        (or connect the repo in the dashboard)
+services:
+  - type: web
+    name: eskor-backend
+    runtime: python
+    plan: starter
+    region: frankfurt
+    # Python 3.13 matches the vendored cp313 wheels in vendor/wheels/.
+    runtimeVersion: "3.13"
+    buildCommand: |
+      pip install --no-index --find-links vendor/wheels sqlcipher3-binary argon2-cffi \
+        || pip install sqlcipher3-binary argon2-cffi
+      pip install -r requirements.txt
+    startCommand: python -m uvicorn backend.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/security/status
+    autoDeploy: true
+    envVars:
+      - key: ESKOR_DATA_DIR
+        value: /var/data/eskor
+      # --- Secrets: paste the values from your local data/ files. NEVER commit. ---
+      - key: ESKOR_DB_KEY            # 64 hex chars  (cat data/db.key)
+        sync: false
+      - key: ESKOR_KEYS_JSON         # JSON text     (cat data/keys.json — single line)
+        sync: false
+      - key: ESKOR_SERVER_HMAC_KEY   # base64        (base64 -w0 data/server_hmac.key)
+        sync: false
+      - key: ESKOR_CORS_ORIGINS      # only if the SPA calls this host directly
+        sync: false
+    # Render Disks are only available on paid instance types — a free instance
+    # has an ephemeral filesystem and would lose the DB on every restart.
+    disk:
+      - name: eskor-sqlcipher
+        mountPath: /var/data
+        sizeGB: 1

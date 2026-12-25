@@ -1,0 +1,81 @@
+# ESKOR rail — in-country deployment (Ethiopia)
+#
+# WHY THIS FILE EXISTS
+# Proclamation 1321/2024 Art. 22 requires personal data to be processed in Ethiopia
+# and prior approval for cross-border transfer of sensitive data; NBE Directive
+# SBB/94/2025 Part 5 requires all customer and core-banking data — primary *and*
+# backup — to be stored and processed inside Ethiopia. The Railway/Vercel pairing in
+# DEPLOYMENT.md is a development and demonstration topology only. It is not a
+# production topology for this system, and it must not be presented to the NBE or
+# to a bank's risk committee as one.
+#
+# This compose file keeps every byte on the host: one origin, no CDN, no third-party
+# analytics, no cross-region replication.
+#
+# Usage (on an Addis Ababa hosted VM):
+#   docker build -t eskor-rail:latest .
+#   ESKOR_DB_KEY=... ESKOR_KEYS_JSON=... ESKOR_SERVER_HMAC_KEY=... \
+#     docker compose -f docker/docker-compose.incountry.yml up -d
+#
+# Reverse proxy must terminate TLS with a certificate chain rooted at the Ethiopian
+# National PKI (INSA), not a public CA, if the NBE's circulars are read strictly.
+
+services:
+  backend:
+    image: eskor-rail:latest
+    container_name: eskor-rail-backend
+    restart: unless-stopped
+    # Bound to loopback on purpose: only the local proxy may reach it.
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ESKOR_DATA_DIR: /var/lib/eskor
+      ESKOR_DB_KEY: ${ESKOR_DB_KEY:?set from a secrets manager, never a file in git}
+      ESKOR_KEYS_JSON: ${ESKOR_KEYS_JSON:?key registry, including the Ed25519 signing key}
+      ESKOR_SERVER_HMAC_KEY: ${ESKOR_SERVER_HMAC_KEY:?session token HMAC key}
+      # No ESKOR_CORS_ORIGINS: the SPA is served same-origin by the proxy below.
+      # Leaving CORS unset is the fail-closed default.
+      TZ: Africa/Addis_Ababa
+    volumes:
+      - eskor-data:/var/lib/eskor
+      # Backups stay on this host or on encrypted media physically in Ethiopia.
+      # Off-site replication to a foreign cloud object store is a cross-border
+      # transfer under Art. 22 and needs prior approval.
+      - /var/backups/eskor:/var/backups/eskor
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/meta',timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 25s
+    # A rail that signs consents should not run as root, and its key material
+    # should live in an HSM/KMS rather than in the environment. Until an HSM is
+    # in place (docs/SECURITY.md gap G1), keep the container read-only-mostly.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "10" }
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: eskor-rail-proxy
+    restart: unless-stopped
+    depends_on: [backend]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.incountry.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ../public:/usr/share/nginx/html:ro
+      - /var/log/nginx:/var/log/nginx
+
+volumes:
+  eskor-data:
+    driver: local
